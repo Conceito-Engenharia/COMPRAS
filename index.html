@@ -448,6 +448,14 @@
   body.exporting:not(.exp-head) .employee-progress{display:none !important;}
   body.exporting:not(.exp-footer) #footer{display:none !important;}
   .img-opts-group{margin-bottom:14px;}
+  /* quem está usando o aparelho */
+  .user-chip{border:1px solid var(--border);background:var(--card);color:var(--text);border-radius:999px;padding:7px 12px;font-size:12.5px;font-weight:600;cursor:pointer;font-family:inherit;white-space:nowrap;max-width:180px;overflow:hidden;text-overflow:ellipsis;}
+  .user-chip:hover{border-color:var(--accent);color:var(--accent);}
+  .user-chip.none{border-style:dashed;color:var(--text-secondary);}
+  .user-pick{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;}
+  .user-pick .mode-btn{flex:0 0 auto;padding:6px 12px;}
+  .order-by{color:var(--accent) !important;}
+  .ot-by{font-size:11px;color:var(--text-secondary);margin-top:2px;}
   /* sino de notificações */
   .notif-btn{position:relative;}
   .notif-btn svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:2;}
@@ -909,7 +917,8 @@
       <h1>CONCEITO ENGENHARIA</h1>
       <p>Administrativo — compras e pedidos de material</p>
     </div>
-    <button class="theme-toggle-btn notif-btn" id="notif-btn" title="Notificações" aria-label="Notificações" style="margin-left:auto;">
+    <button class="user-chip" id="user-chip" type="button" style="margin-left:auto;margin-right:10px;">👤</button>
+    <button class="theme-toggle-btn notif-btn" id="notif-btn" title="Notificações" aria-label="Notificações">
       <svg viewBox="0 0 24 24"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path><path d="M13.73 21a2 2 0 0 1-3.46 0"></path></svg>
       <span class="notif-count" style="display:none">0</span>
     </button>
@@ -1325,11 +1334,72 @@ function parseOrderText(text){
   return { items, detectedDate };
 }
 function newOrderId(){ return 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+/* ---------- Quem está usando este aparelho ----------
+ * Sem login: cada aparelho guarda o nome de quem usa (perguntado uma vez, na
+ * primeira vez que a pessoa lança um pedido, comenta ou anexa). O nome vai junto
+ * em cada pedido ("lançado por"), comentário e anexo.
+ */
+const USER_KEY = 'conceito-usuario';
+function currentUser(){ try{ return (localStorage.getItem(USER_KEY) || '').trim(); }catch(e){ return ''; } }
+function setCurrentUser(name){ try{ localStorage.setItem(USER_KEY, name); }catch(e){} }
+function knownUsers(state){
+  const names = new Set();
+  Object.values(state.orders || {}).forEach(o => { if (o.createdBy) names.add(o.createdBy); });
+  Object.values(state.comments || {}).forEach(c => { if (c.byName) names.add(c.byName); });
+  Object.values(state.attachments || {}).forEach(a => { if (a.uploadedBy) names.add(a.uploadedBy); });
+  return Array.from(names).sort((a, b) => a.localeCompare(b, 'pt-BR'));
+}
+/** Garante que este aparelho tem um nome; depois segue com a ação (abrir o pedido, comentar...). */
+function withUser(next){
+  if (currentUser()) return next();
+  askUserName(next);
+}
+function askUserName(next){
+  const esc = v => String(v).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+  const known = knownUsers(appState);
+  const cur = currentUser();
+  openModal(`
+    <h3>Quem está usando este aparelho?</h3>
+    <div class="modal-hint" style="margin-bottom:10px;">O nome aparece nos pedidos que você lançar ("lançado por"), nos comentários e nos anexos. É perguntado só uma vez neste aparelho — dá para trocar depois no 👤 do topo.</div>
+    ${known.length ? `<div class="user-pick">${known.map(n => `<button type="button" class="mode-btn${n === cur ? ' active' : ''}" data-name="${esc(n)}">${esc(n)}</button>`).join('')}</div>` : ''}
+    <div class="modal-field">
+      <label for="user-name">Seu nome</label>
+      <input type="text" id="user-name" maxlength="40" placeholder="Ex.: Mattheus" value="${esc(cur)}" />
+    </div>
+    <div class="modal-error" id="user-error"></div>
+    <div class="modal-actions">
+      <button class="modal-btn modal-btn-cancel" id="user-cancel">Cancelar</button>
+      <button class="modal-btn modal-btn-confirm" id="user-save">${next ? 'Continuar' : 'Salvar'}</button>
+    </div>`);
+  const input = document.getElementById('user-name');
+  input.focus(); input.select();
+  document.querySelectorAll('.user-pick [data-name]').forEach(b => b.onclick = () => { input.value = b.dataset.name; document.getElementById('user-save').click(); });
+  document.getElementById('user-cancel').onclick = closeModal;
+  document.getElementById('user-save').onclick = () => {
+    const name = input.value.trim().replace(/\s+/g, ' ');
+    if (name.length < 2){ const e = document.getElementById('user-error'); e.textContent = 'Digite seu nome.'; e.classList.add('show'); return; }
+    setCurrentUser(name);
+    closeModal();
+    updateUserChip();
+    if (next) next();
+  };
+  input.addEventListener('keydown', e => { if (e.key === 'Enter') document.getElementById('user-save').click(); });
+}
+function updateUserChip(){
+  const btn = document.getElementById('user-chip');
+  if (!btn) return;
+  const n = currentUser();
+  btn.textContent = '👤 ' + (n || 'Identificar');
+  btn.title = n ? `Este aparelho está identificado como "${n}". Clique para trocar.` : 'Dizer quem está usando este aparelho';
+  btn.classList.toggle('none', !n);
+  if (!btn.dataset.ready){ btn.dataset.ready = '1'; btn.onclick = () => askUserName(null); }
+}
+
 function addOrder(state, sala, date, itemTexts, note){
   const id = newOrderId();
   getOrders(state)[id] = {
     sala, date, items: itemTexts.map(t => ({ text: t, done: false, st: 'orcamento' })),
-    deliveredAt: null, note: note || '', createdAt: new Date().toISOString()
+    deliveredAt: null, note: note || '', createdAt: new Date().toISOString(), createdBy: currentUser()
   };
   return id;
 }
@@ -1385,7 +1455,8 @@ function normalizeOrders(raw){
       sala: o.sala, date: o.date, items,
       deliveredAt: /^\d{4}-\d{2}-\d{2}$/.test(o.deliveredAt || '') ? o.deliveredAt : null,
       note: typeof o.note === 'string' ? o.note : '',
-      createdAt: o.createdAt || ''
+      createdAt: o.createdAt || '',
+      createdBy: typeof o.createdBy === 'string' ? o.createdBy : ''
     };
   });
   return out;
@@ -1449,7 +1520,7 @@ function renderOrderCard(state, order, opts){
     <div class="order-top">
       <span class="order-pill">${orderStatusText(info)}</span>
       ${opts.showSala ? `<span class="order-sala">${esc(order.sala)}</span>` : ''}
-      <span class="order-dates">Pedido <b>${dmDow(order.date)}</b> · chega até <b>${dmDow(info.deadline)}</b>${order.deliveredAt ? ` · entregue <b>${dmDow(order.deliveredAt)}</b>` : ''}</span>
+      <span class="order-dates">Pedido <b>${dmDow(order.date)}</b>${order.createdBy ? ` · lançado por <b class="order-by">${esc(order.createdBy)}</b>` : ''} · chega até <b>${dmDow(info.deadline)}</b>${order.deliveredAt ? ` · entregue <b>${dmDow(order.deliveredAt)}</b>` : ''}</span>
     </div>
     <ul class="order-items"></ul>
     ${order.note ? `<div class="order-note">Obs.: ${esc(order.note)}</div>` : ''}
@@ -1806,7 +1877,7 @@ function renderOrdersHistory(state, contentEl, list){
     const items = o.items || [];
     const preview = items.slice(0, 3).map(x => x.text).join(' · ') + (items.length > 3 ? ` · +${items.length - 3}` : '');
     r.innerHTML = `
-      <div>${dmDow(o.date)}</div>
+      <div>${dmDow(o.date)}${o.createdBy ? `<div class="ot-by">${esc(o.createdBy)}</div>` : ''}</div>
       <div class="ot-sala">${esc(o.sala)}</div>
       <div class="ot-items"><b>${i.doneCount}/${items.length}</b> ${esc(preview)}</div>
       <div>${dmDow(i.deadline)}</div>
@@ -1834,6 +1905,7 @@ function showOrderDetail(id){
 }
 
 function showOrderModal(id, presetSala){
+  if (!id && !currentUser()) return askUserName(() => showOrderModal(id, presetSala));
   const editing = id ? getOrders(appState)[id] : null;
   const activeSalas = Object.keys(appState.seed).filter(s => !appState.archived[s]);
   const salas = Array.from(new Set(activeSalas.concat(editing ? [editing.sala] : []).concat(presetSala ? [presetSala] : []))).sort((a, b) => a.localeCompare(b, 'pt-BR'));
@@ -2009,7 +2081,7 @@ function normalizeAttachments(raw){
       kind: a.kind, ref: a.ref, sala: String(a.sala || ''), label: String(a.label || ''),
       docType: ATT_DOC_TYPES[a.docType] ? a.docType : 'outro', date: a.date,
       name: String(a.name || 'arquivo'), type: String(a.type || 'application/octet-stream'),
-      size: Number(a.size) || 0, uploadedAt: a.uploadedAt || ''
+      size: Number(a.size) || 0, uploadedAt: a.uploadedAt || '', uploadedBy: typeof a.uploadedBy === 'string' ? a.uploadedBy : ''
     };
   });
   return out;
@@ -2143,7 +2215,7 @@ function renderAttachmentsRow(state, kind, ref, sala, label){
     chip.className = 'att-chip t-' + a.docType;
     const open = document.createElement('button');
     open.type = 'button'; open.className = 'att-open';
-    open.title = `${ATT_DOC_TYPES[a.docType]} · ${dmOf(a.date)} · ${a.name} (${fmtSize(a.size)})`;
+    open.title = `${ATT_DOC_TYPES[a.docType]} · ${dmOf(a.date)} · ${a.name} (${fmtSize(a.size)})${a.uploadedBy ? ' · enviado por ' + a.uploadedBy : ''}`;
     open.textContent = (a.type === 'application/pdf' ? '📄 ' : '🖼 ') + ATT_DOC_SHORT[a.docType] + ' ' + dmOf(a.date);
     open.onclick = () => showAttachmentPreview(a.id);
     chip.appendChild(open);
@@ -2169,6 +2241,7 @@ function renderAttachmentsRow(state, kind, ref, sala, label){
 var ATT_CAN_DELETE = typeof ATT_CAN_DELETE === 'boolean' ? ATT_CAN_DELETE : true;
 
 function showAttachModal(kind, ref, sala, label){
+  if (!currentUser()) return askUserName(() => showAttachModal(kind, ref, sala, label));
   const esc = v => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;');
   openModal(`
     <h3>Anexar comprovante / nota</h3>
@@ -2224,7 +2297,7 @@ function showAttachModal(kind, ref, sala, label){
         const prep = await prepareFile(files[i]);
         const id = newAttId();
         await blobPut(id, { data: prep.data, type: prep.type, name: prep.name });
-        metas[id] = { kind, ref, sala, label, docType, date, name: prep.name, type: prep.type, size: prep.size, uploadedAt: new Date().toISOString() };
+        metas[id] = { kind, ref, sala, label, docType, date, name: prep.name, type: prep.type, size: prep.size, uploadedAt: new Date().toISOString(), uploadedBy: currentUser() };
       }
     }catch(e){
       console.error(e);
@@ -2421,7 +2494,7 @@ function normalizeComments(raw){
   Object.keys(raw).forEach(id => {
     const c = raw[id];
     if (!c || typeof c.orderId !== 'string' || typeof c.text !== 'string' || !c.text.trim()) return;
-    out[id] = { orderId: c.orderId, item: typeof c.item === 'string' ? c.item : '', text: c.text, at: c.at || '', by: c.by === 'compras' ? 'compras' : 'engenharia' };
+    out[id] = { orderId: c.orderId, item: typeof c.item === 'string' ? c.item : '', text: c.text, at: c.at || '', by: c.by === 'compras' ? 'compras' : 'engenharia', byName: typeof c.byName === 'string' ? c.byName : '' };
   });
   return out;
 }
@@ -2440,7 +2513,7 @@ function commentsFor(state, orderId, item){
 function newCommentId(){ return 'k' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
 function addComment(state, orderId, item, text){
   const id = newCommentId();
-  getComments(state)[id] = { orderId, item: item || '', text: text.trim(), at: new Date().toISOString(), by: NOTIF_SIDE };
+  getComments(state)[id] = { orderId, item: item || '', text: text.trim(), at: new Date().toISOString(), by: NOTIF_SIDE, byName: currentUser() };
   return id;
 }
 function dropCommentsOfOrder(state, orderId){
@@ -2483,7 +2556,7 @@ function renderCommentList(state, comments){
   comments.forEach(c => {
     const el = document.createElement('div');
     el.className = 'cmt by-' + c.by;
-    el.innerHTML = `<span class="cmt-who">💬 ${SIDE_LABEL[c.by]} · ${fmtWhen(c.at)}</span> <span class="cmt-text">${esc(c.text)}</span>`;
+    el.innerHTML = `<span class="cmt-who">💬 ${c.byName ? esc(c.byName) + ' (' + SIDE_LABEL[c.by] + ')' : SIDE_LABEL[c.by]} · ${fmtWhen(c.at)}</span> <span class="cmt-text">${esc(c.text)}</span>`;
     if (c.by === NOTIF_SIDE){
       const rm = document.createElement('button');
       rm.type = 'button'; rm.className = 'cmt-rm no-capture'; rm.title = 'Apagar comentário'; rm.textContent = '✕';
@@ -2495,6 +2568,7 @@ function renderCommentList(state, comments){
   return box;
 }
 function showCommentModal(orderId, itemText){
+  if (!currentUser()) return askUserName(() => showCommentModal(orderId, itemText));
   const o = getOrders(appState)[orderId];
   if (!o) return;
   const esc = v => String(v).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
@@ -2544,7 +2618,7 @@ function notifications(state){
     if (c.by === NOTIF_SIDE || seen['c_' + id] || !orders[c.orderId]) return;
     const o = orders[c.orderId];
     out.push({ id: 'c_' + id, kind: 'comment', orderId: c.orderId, sort: c.at,
-      title: `Comentário de ${SIDE_LABEL[c.by]} · ${o.sala}`,
+      title: `Comentário de ${c.byName ? c.byName + ' (' + SIDE_LABEL[c.by] + ')' : SIDE_LABEL[c.by]} · ${o.sala}`,
       text: (c.item ? c.item + ': ' : `Pedido ${dmOf(o.date)}: `) + c.text, when: fmtWhen(c.at) });
   });
   Object.keys(orders).forEach(id => {
@@ -2958,6 +3032,7 @@ function render(){
   window.scrollTo(0, y);
   setupBell();
   renderBell(appState);
+  updateUserChip();
 }
 let liveRenderPending = false;
 function scheduleLiveRender(){
