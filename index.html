@@ -495,6 +495,16 @@
   .cat-tab.active{background:var(--accent);color:var(--on-accent);border-color:var(--accent);}
   .cat-count{font-size:11px;font-weight:700;padding:1px 7px;border-radius:9px;background:var(--card-alt);color:var(--text-secondary);}
   .cat-tab.active .cat-count{background:rgba(255,255,255,0.22);color:#fff;}
+  .type-tabs{display:inline-flex;gap:8px;flex-wrap:wrap;}
+  .type-sep{width:1px;height:26px;background:var(--border);margin:0 4px;}
+  .type-tab{border:1px solid var(--border);background:var(--card);color:var(--text);border-radius:10px;padding:7px 12px;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit;display:inline-flex;align-items:center;gap:7px;}
+  .type-tab:hover{border-color:var(--accent);}
+  .type-tab.active.t-manutencao{background:#0F766E;border-color:#0F766E;color:#fff;}
+  .type-tab.active.t-posobra{background:#7C3AED;border-color:#7C3AED;color:#fff;}
+  .type-tab.active .cat-count{background:rgba(255,255,255,0.22);color:#fff;}
+  .type-x{font-size:11px;opacity:0.85;}
+  .orders-summary .type-tabs{margin-left:6px;}
+  .type-mini .mode-btn{font-size:11.5px;}
   .cat-manage{margin-left:auto;border:1px dashed var(--border);background:transparent;color:var(--text-secondary);border-radius:10px;padding:8px 12px;font-size:12.5px;font-weight:600;cursor:pointer;font-family:inherit;}
   .cat-manage:hover{border-color:var(--accent);color:var(--accent);}
   .cat-manage.warn{border-color:#EAB308;color:#854D0E;background:rgba(234,179,8,0.1);}
@@ -897,6 +907,7 @@
   .admin-tab .nav-badge{margin-left:2px;}
   .count-badge{display:inline-block;min-width:18px;padding:1px 6px;border-radius:9px;background:rgba(37,99,235,0.15);color:#2563EB;font-size:11px;font-weight:700;line-height:16px;text-align:center;}
   .admin-tab.active .count-badge{background:rgba(255,255,255,0.25);color:#fff;}
+  .admin-tabs-right{margin-left:auto;display:inline-flex;gap:8px;align-items:center;}
   .admin-main{max-width:1400px;margin:0 auto;padding:24px 28px 10px;}
   .compras-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px;}
   .compra-item{border:1px solid var(--border);border-left:4px solid #2563EB;border-radius:10px;padding:10px 12px;}
@@ -1172,6 +1183,46 @@ document.getElementById('modal-overlay').addEventListener('click', e => { if (e.
  * (amarelo, no último dia do prazo) → Atrasado (vermelho, a partir do dia útil seguinte) / Entregue (verde).
  * state.holidays = { extra: { 'aaaa-mm-dd': 'nome' }, off: { 'aaaa-mm-dd': true } }
  * ===================================================================== */
+/* ---------- Tipo da obra: Obra (padrão) / Manutenção / Pós-obra ----------
+ * É uma marcação a mais, independente da categoria (Via Towers, Condomínios, Outras).
+ * As abas "Manutenções" e "Pós-obras" filtram as obras desse tipo; clicar de novo tira o filtro.
+ */
+const SALA_TYPES = [
+  { code: 'obra', label: 'Obra' },
+  { code: 'manutencao', label: 'Manutenção' },
+  { code: 'posobra', label: 'Pós-obra' }
+];
+const TYPE_LABEL = { obra: 'Obra', manutencao: 'Manutenção', posobra: 'Pós-obra' };
+const TYPE_TAB_LABEL = { manutencao: 'Manutenções', posobra: 'Pós-obras' };
+const TYPE_ICON = { manutencao: '🔧', posobra: '🧹' };
+const TYPE_TAB_KEY = 'conceito-tipo';
+let typeFilter = (() => { try{ const t = localStorage.getItem(TYPE_TAB_KEY); return TYPE_TAB_LABEL[t] ? t : ''; }catch(e){ return ''; } })();
+function salaType(state, sala){ const t = (state.salaType || {})[sala]; return TYPE_TAB_LABEL[t] ? t : 'obra'; }
+function setSalaType(state, sala, t){
+  if (!state.salaType) state.salaType = {};
+  if (TYPE_TAB_LABEL[t]) state.salaType[sala] = t; else delete state.salaType[sala];
+}
+function inTypeFilter(state, sala){ return !typeFilter || salaType(state, sala) === typeFilter; }
+function setTypeFilter(t){
+  typeFilter = TYPE_TAB_LABEL[t] ? t : '';
+  try{ localStorage.setItem(TYPE_TAB_KEY, typeFilter); }catch(e){}
+}
+/** As duas abas. countOf(tipo) devolve o número mostrado em cada uma. */
+function typeTabsHtml(countOf){
+  return `<span class="type-tabs">${Object.keys(TYPE_TAB_LABEL).map(t =>
+    `<button type="button" class="type-tab t-${t}${typeFilter === t ? ' active' : ''}" data-type="${t}" title="${typeFilter === t ? 'Clique para mostrar todas as obras' : 'Mostrar só ' + TYPE_TAB_LABEL[t].toLowerCase()}">${TYPE_ICON[t]} ${TYPE_TAB_LABEL[t]}<span class="cat-count">${countOf(t)}</span>${typeFilter === t ? '<span class="type-x">✕</span>' : ''}</button>`).join('')}</span>`;
+}
+function bindTypeTabs(root){
+  root.querySelectorAll('[data-type]').forEach(b => b.onclick = () => {
+    setTypeFilter(typeFilter === b.dataset.type ? '' : b.dataset.type);
+    if (typeof activeSala !== 'undefined' && activeSala && appState && !inTypeFilter(appState, activeSala)) activeSala = null;
+    render();
+  });
+}
+function typeButtonsHtml(current, attr){
+  return SALA_TYPES.map(t => `<button type="button" class="mode-btn${t.code === current ? ' active' : ''}" ${attr}="${t.code}">${t.label}</button>`).join('');
+}
+
 const ORDER_BIZ_DAYS = 5;
 /* Situação de cada item do pedido junto ao setor de compras (um por vez). Item novo começa em "Em orçamento". */
 const ITEM_STATUSES = [
@@ -1638,7 +1689,9 @@ function renderSalaOrdersBlock(state, sala){
 function renderOrdersSection(state){
   const contentEl = document.getElementById('content');
   const t = todayYmd();
-  const all = orderList(state);
+  const everything = orderList(state);
+  const openOf = tp => everything.filter(o => !o.deliveredAt && salaType(state, o.sala) === tp).length;
+  const all = everything.filter(o => inTypeFilter(state, o.sala));
   const infos = all.map(o => orderInfo(state, o, t));
   const nLate = infos.filter(i => i.status === 'atrasado').length;
   const nWait = infos.filter(i => i.status === 'aguardando').length;
@@ -1648,11 +1701,11 @@ function renderOrdersSection(state){
 
   const nameEl = document.createElement('div');
   nameEl.className = 'employee-name';
-  nameEl.textContent = 'Pedidos de material';
+  nameEl.textContent = 'Pedidos de material' + (typeFilter ? ' — ' + TYPE_TAB_LABEL[typeFilter] : '');
   contentEl.appendChild(nameEl);
 
   const salasWithOrders = Array.from(new Set(all.map(o => o.sala)));
-  const activeSalas = Object.keys(state.seed).filter(s => !state.archived[s]);
+  const activeSalas = Object.keys(state.seed).filter(s => !state.archived[s] && inTypeFilter(state, s));
   const salaOpts = Array.from(new Set(activeSalas.concat(salasWithOrders))).sort((a, b) => a.localeCompare(b, 'pt-BR'));
   if (ordersSalaFilter && !salaOpts.includes(ordersSalaFilter)) ordersSalaFilter = '';
   const esc = v => String(v).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
@@ -1665,6 +1718,7 @@ function renderOrdersSection(state){
       <button type="button" class="sum-chip st-limite" data-st="limite"><b>${nLimit}</b> no dia limite</button>
       <button type="button" class="sum-chip st-aguardando" data-st="aguardando"><b>${nWait}</b> solicitado${nWait === 1 ? '' : 's'}</button>
       <button type="button" class="sum-chip st-entregue" data-st="entregue"><b>${nDelivMonth}</b> entregue${nDelivMonth === 1 ? '' : 's'} no mês</button>
+      ${typeTabsHtml(openOf)}
     </div>
     <div class="orders-controls">
       <div class="mode-toggle orders-views">
@@ -1682,6 +1736,7 @@ function renderOrdersSection(state){
     </div>`;
   contentEl.appendChild(bar);
   bar.querySelectorAll('[data-view]').forEach(b => b.onclick = () => { ordersView = b.dataset.view; render(); });
+  bindTypeTabs(bar);
   bar.querySelector('#orders-sala').onchange = e => { ordersSalaFilter = e.target.value; render(); };
   bar.querySelector('#orders-new').onclick = () => showOrderModal(null, ordersSalaFilter || null);
   if (bar.querySelector('#orders-holidays')) bar.querySelector('#orders-holidays').onclick = showHolidaysModal;
@@ -2749,7 +2804,9 @@ function buildAdminState(raw){
     holidays: normalizeHolidays(raw.holidays),
     attachments: normalizeAttachments(raw.attachments),
     comments: normalizeComments(raw.comments),
-    notifSeen: normalizeSeen(raw.notifSeen)
+    notifSeen: normalizeSeen(raw.notifSeen),
+    salaCategory: decodeKeyedMapFromFirebase(raw.salaCategory) || {},
+    salaType: decodeKeyedMapFromFirebase(raw.salaType) || {}
   };
 }
 
@@ -2875,14 +2932,17 @@ function activeSalaList(state){
 function renderComprasSection(state){
   const contentEl = document.getElementById('content');
   const esc = v => String(v).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
-  const salas = activeSalaList(state);
+  const allSalas = activeSalaList(state);
+  const salas = allSalas.filter(s => inTypeFilter(state, s));
   if (ordersSalaFilter && !salas.includes(ordersSalaFilter)) ordersSalaFilter = '';
+  const openOf = tp => allSalas.filter(s => salaType(state, s) === tp)
+    .reduce((n, s) => n + comprasOfSala(state, s).filter(t => !compraDelivered(state, taskKey('Compras', s, t))).length, 0);
   let nOpen = 0, nDone = 0;
   salas.forEach(s => comprasOfSala(state, s).forEach(t => { if (compraDelivered(state, taskKey('Compras', s, t))) nDone++; else nOpen++; }));
 
   const nameEl = document.createElement('div');
   nameEl.className = 'employee-name';
-  nameEl.textContent = 'Compras';
+  nameEl.textContent = 'Compras' + (typeFilter ? ' — ' + TYPE_TAB_LABEL[typeFilter] : '');
   contentEl.appendChild(nameEl);
 
   const bar = document.createElement('div');
@@ -2891,6 +2951,7 @@ function renderComprasSection(state){
     <div class="orders-summary">
       <button type="button" class="sum-chip st-aguardando" data-f="andamento"><b>${nOpen}</b> em andamento</button>
       <button type="button" class="sum-chip st-entregue" data-f="entregues"><b>${nDone}</b> entregue${nDone === 1 ? '' : 's'}</button>
+      ${typeTabsHtml(openOf)}
     </div>
     <div class="orders-controls">
       <div class="mode-toggle orders-views">
@@ -2907,6 +2968,7 @@ function renderComprasSection(state){
     </div>`;
   contentEl.appendChild(bar);
   bar.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { comprasFilter = b.dataset.f; render(); });
+  bindTypeTabs(bar);
   bar.querySelector('#compras-sala').onchange = e => { ordersSalaFilter = e.target.value; render(); };
   bar.querySelector('#compras-new').onclick = () => showNewCompraModal(ordersSalaFilter || null);
   bar.querySelector('#compras-zip').onclick = () => showMonthZipModal(ordersSalaFilter || '');
@@ -3010,6 +3072,105 @@ function showNewCompraModal(presetSala){
   };
 }
 
+/* ---------- obras: cadastrar e classificar ---------- */
+const ADMIN_CATEGORIES = [
+  { code: 'via', label: 'Via Towers' },
+  { code: 'condominio', label: 'Condomínios' },
+  { code: 'outras', label: 'Outras' }
+];
+const ADMIN_CAT_LABEL = { via: 'Via Towers', condominio: 'Condomínios', outras: 'Outras' };
+function adminCatButtons(current, attr){
+  return ADMIN_CATEGORIES.map(c => `<button type="button" class="mode-btn${c.code === current ? ' active' : ''}" ${attr}="${c.code}">${c.label}</button>`).join('');
+}
+function adminSalaCategory(state, sala){ const c = (state.salaCategory || {})[sala]; return ADMIN_CAT_LABEL[c] ? c : ''; }
+function bindToggle(root, attr, onPick){
+  root.querySelectorAll('[' + attr + ']').forEach(b => b.onclick = () => {
+    root.querySelectorAll('[' + attr + ']').forEach(x => x.classList.toggle('active', x === b));
+    onPick(b.getAttribute(attr));
+  });
+}
+/** Obra nova: só a obra (nome, categoria, tipo). As atividades são montadas no checklist. */
+function showNewObraModal(){
+  let cat = '', tp = typeFilter || 'obra';
+  openModal(`
+    <h3>Nova obra</h3>
+    <div class="modal-field">
+      <label for="obra-name">Nome da obra</label>
+      <input type="text" id="obra-name" maxlength="80" placeholder="Ex.: Sala 1301 - Fulano - Torre Sul" />
+    </div>
+    <div class="modal-field"><label>Tipo</label><div class="mode-toggle" id="obra-type">${typeButtonsHtml(tp, 'data-tp')}</div></div>
+    <div class="modal-field"><label>Categoria</label><div class="mode-toggle" id="obra-cat">${adminCatButtons(cat, 'data-cat')}</div></div>
+    <div class="modal-hint">A obra aparece na hora no checklist da Engenharia, sem atividades.</div>
+    <div class="modal-error" id="obra-error"></div>
+    <div class="modal-actions">
+      <button class="modal-btn modal-btn-cancel" id="obra-cancel">Cancelar</button>
+      <button class="modal-btn modal-btn-confirm" id="obra-save">Cadastrar obra</button>
+    </div>`);
+  const $ = i => document.getElementById(i);
+  $('obra-name').focus();
+  bindToggle($('obra-type'), 'data-tp', v => { tp = v; });
+  bindToggle($('obra-cat'), 'data-cat', v => { cat = v; });
+  $('obra-cancel').onclick = closeModal;
+  $('obra-save').onclick = async () => {
+    const fail = m => { const e = $('obra-error'); e.textContent = m; e.classList.add('show'); };
+    const name = $('obra-name').value.trim().replace(/\s+/g, ' ');
+    if (name.length < 2) return fail('Digite o nome da obra.');
+    if (/[|]/.test(name)) return fail('O nome não pode ter o caractere "|".');
+    const exists = Object.keys(appState.seed).find(s => s.toLocaleLowerCase('pt-BR') === name.toLocaleLowerCase('pt-BR'));
+    if (exists) return fail(`Já existe a obra "${exists}"${appState.archived[exists] ? ' (arquivada)' : ''}.`);
+    if (!cat) return fail('Escolha a categoria.');
+    const btn = $('obra-save');
+    btn.disabled = true; btn.textContent = 'Salvando...';
+    const k = fbEncodeKeyPart(name);
+    const updates = {};
+    updates['customSalas/' + k] = true;
+    updates['salaCategory/' + k] = cat;
+    if (tp !== 'obra') updates['salaType/' + k] = tp;
+    const ok = await writeUpdates(updates);
+    if (ok) closeModal(); else { btn.disabled = false; btn.textContent = 'Cadastrar obra'; }
+  };
+}
+/** Mudar categoria e tipo das obras que já existem. */
+function showObrasModal(){
+  const salas = activeSalaList(appState);
+  const draftCat = {}, draftTp = {};
+  salas.forEach(s => { draftCat[s] = adminSalaCategory(appState, s); draftTp[s] = salaType(appState, s); });
+  const esc = v => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  openModal(`
+    <h3>Obras — categoria e tipo</h3>
+    <div class="modal-hint">O tipo (Manutenção / Pós-obra) define em que aba a obra aparece.</div>
+    <div class="cat-list">${salas.map((s, i) => `
+      <div class="cat-list-row${draftCat[s] ? '' : ' none'}" data-row="${i}">
+        <div class="cat-list-name">${esc(s)}</div>
+        <div class="mode-toggle cat-mini" data-g="cat">${adminCatButtons(draftCat[s], 'data-c')}</div>
+        <div class="mode-toggle cat-mini type-mini" data-g="tp">${typeButtonsHtml(draftTp[s], 'data-t')}</div>
+      </div>`).join('') || '<div class="order-empty" style="padding:12px;">Nenhuma obra cadastrada.</div>'}</div>
+    <div class="modal-error" id="obras-error"></div>
+    <div class="modal-actions">
+      <button class="modal-btn modal-btn-cancel" id="obras-cancel">Cancelar</button>
+      <button class="modal-btn modal-btn-confirm" id="obras-save">Salvar</button>
+    </div>`);
+  document.querySelectorAll('.cat-list-row').forEach(row => {
+    const s = salas[Number(row.dataset.row)];
+    bindToggle(row.querySelector('[data-g="cat"]'), 'data-c', v => { draftCat[s] = v; row.classList.remove('none'); });
+    bindToggle(row.querySelector('[data-g="tp"]'), 'data-t', v => { draftTp[s] = v; });
+  });
+  document.getElementById('obras-cancel').onclick = closeModal;
+  document.getElementById('obras-save').onclick = async () => {
+    const updates = {};
+    salas.forEach(s => {
+      const k = fbEncodeKeyPart(s);
+      if (draftCat[s] && draftCat[s] !== adminSalaCategory(appState, s)) updates['salaCategory/' + k] = draftCat[s];
+      if (draftTp[s] !== salaType(appState, s)) updates['salaType/' + k] = draftTp[s] === 'obra' ? null : draftTp[s];
+    });
+    if (!Object.keys(updates).length){ closeModal(); return; }
+    const btn = document.getElementById('obras-save');
+    btn.disabled = true; btn.textContent = 'Salvando...';
+    const ok = await writeUpdates(updates);
+    if (ok) closeModal(); else { btn.disabled = false; btn.textContent = 'Salvar'; }
+  };
+}
+
 /* ---------- tela ---------- */
 function renderTabs(){
   const late = lateOrdersCount(appState);
@@ -3018,8 +3179,14 @@ function renderTabs(){
   const tabs = document.getElementById('admin-tabs');
   tabs.innerHTML = `
     <button type="button" class="admin-tab${adminTab === 'pedidos' ? ' active' : ''}" data-tab="pedidos">📦 Pedidos de material${late ? ` <span class="nav-badge">${late}</span>` : ''}</button>
-    <button type="button" class="admin-tab${adminTab === 'compras' ? ' active' : ''}" data-tab="compras">🛒 Compras${openCompras ? ` <span class="count-badge">${openCompras}</span>` : ''}</button>`;
+    <button type="button" class="admin-tab${adminTab === 'compras' ? ' active' : ''}" data-tab="compras">🛒 Compras${openCompras ? ` <span class="count-badge">${openCompras}</span>` : ''}</button>
+    <span class="admin-tabs-right">
+      <button type="button" class="archive-btn" id="obras-edit" title="Mudar categoria e tipo das obras">🏷 Obras</button>
+      <button type="button" class="add-task-btn" id="obra-new">+ Nova obra</button>
+    </span>`;
   tabs.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { adminTab = b.dataset.tab; render(); });
+  tabs.querySelector('#obra-new').onclick = showNewObraModal;
+  tabs.querySelector('#obras-edit').onclick = showObrasModal;
 }
 function render(){
   if (!loaded) return;
